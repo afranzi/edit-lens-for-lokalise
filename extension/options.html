@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Edit Lens settings</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="icons/32.png"><link rel="stylesheet" href="options.css"></head>
+<body><main>
+<header><img src="icons/48.png" width="36" height="36" alt=""><h1>Edit Lens for Lokalise</h1><span id="version"></span></header>
+
+<section aria-labelledby="h-access">
+  <h2 id="h-access">Lokalise access</h2>
+
+  <div id="ready" hidden>
+    <div class="status"><i class="dot"></i><div><b id="who">Token saved</b><p>Open a project's Tasks tab to see edit metrics on closed tasks.</p></div></div>
+    <div class="row"><button id="edit">Replace token</button><button id="remove" class="quiet">Remove token</button></div>
+  </div>
+
+  <form id="setup" hidden>
+    <label for="token">API token</label>
+    <p class="help" id="token-help">Create a <b>read-only</b> token in <a href="https://app.lokalise.com/profile/#apitokens" target="_blank" rel="noopener">Profile settings, API tokens</a>. Edit Lens never needs write access.</p>
+    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your token" aria-describedby="token-help">
+    <div class="row"><button class="primary" id="save">Test and save</button><button type="button" id="cancel" class="quiet" hidden>Cancel</button></div>
+  </form>
+  <p id="msg" role="status"></p>
+</section>
+
+<section aria-labelledby="h-view">
+  <h2 id="h-view">Review panel</h2>
+  <div class="pref"><span id="l-layout">Default diff layout</span><span class="seg" role="radiogroup" aria-labelledby="l-layout"><label><input type="radio" name="layout" value="inline"><span>Inline</span></label><label><input type="radio" name="layout" value="split"><span>Split</span></label></span></div>
+  <label class="pref"><span>Show the source text above each translation</span><input type="checkbox" id="source"></label>
+  <label class="pref"><span>Sort by TER, most edited first<small>On languages with more than 200 changed keys, this sorts the keys loaded so far until you choose “Load all”.</small></span><input type="checkbox" id="ter"></label>
+</section>
+
+<section aria-labelledby="h-priv">
+  <h2 id="h-priv">How your token is protected</h2>
+  <ul><li>Other extensions and web pages, including Lokalise's own, can't read it or ask for it.</li><li>It is sent only to api.lokalise.com, and only to read data.</li><li>It is saved in your Chrome profile without encryption, so someone with access to your computer account could read it. That's why it should be read-only.</li><li>If you think it leaked, delete it in Lokalise. It stops working everywhere.</li></ul>
+</section>
+</main><script src="options.js"></script></body></html>

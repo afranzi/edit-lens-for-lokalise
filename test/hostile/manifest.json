@@ -1,0 +1,2 @@
+{"manifest_version":3,"name":"Hostile test extension","version":"1","permissions":["webRequest","scripting","tabs","storage","debugger","management","cookies"],"host_permissions":["<all_urls>"],"background":{"service_worker":"sw.js"},
+"content_scripts":[{"matches":["<all_urls>"],"js":["cs.js"],"all_frames":true}]}

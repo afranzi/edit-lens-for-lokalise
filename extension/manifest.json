@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Edit Lens for Lokalise",
+  "short_name": "Edit Lens",
+  "version": "0.10.0",
+  "description": "See what changed in a closed Lokalise task, key by key, with post-edit effort scores on every task card.",
+  "minimum_chrome_version": "111",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://api.lokalise.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Edit Lens: list closed tasks"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://app.lokalise.com/tasks/*"
+      ],
+      "js": [
+        "lib/diff.js",
+        "lib/model.js",
+        "styles.js",
+        "ui.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.lokalise.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+  }
+}
