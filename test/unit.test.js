@@ -41,6 +41,25 @@ test("search and sort keep the given order unless sorting", () => {
   assert.equal(M.selectRows(r, { sort: "ter" }).map((x) => x.key_name).join(), "ab,b,a");
   assert.equal(M.selectRows(r, { query: "A" }).map((x) => x.key_name).join(), "a,ab");
 });
+const task = (task_id, title, task_type, at, keys_count, langs) => ({ task_id, title, task_type, completed_at_timestamp: at, keys_count, words_count: keys_count * 10, closed_by: "Ana", languages: langs.map(([language_iso, language_name, ...people]) => ({ language_iso, language_name, people })) });
+const LIST = [task(1, "Old review", "review", 1794400000, 5, [["de", "German", "Mara Klein"], ["fr", "French", "Mara Klein", "Vendors"]]), task(2, "Model update", "translation", 1797000000, 50, [["es", "Spanish"]]), task(3, "No date", "custom", null, 7, [["pt_BR", "Portuguese"]])];
+const ids = (o) => M.selectTasks(LIST, o).map((t) => t.task_id).join();
+test("closed tasks sort by date and size", () => {
+  assert.equal(ids(), "2,1,3"); assert.equal(ids({ sort: "oldest" }), "3,1,2"); assert.equal(ids({ sort: "keys" }), "2,3,1"); assert.equal(ids({ sort: "words" }), "2,3,1");
+  assert.equal(LIST[0].task_id, 1, "the input is left alone");
+});
+test("closed tasks are found by title, language, person and type; language codes match whole", () => {
+  assert.equal(ids({ query: " OLD " }), "1"); assert.equal(ids({ query: "german mara" }), "1"); assert.equal(ids({ query: "vendors" }), "1"); assert.equal(ids({ query: "translate" }), "2");
+  assert.equal(ids({ query: "pt_br" }), "3"); assert.equal(ids({ query: "pt" }), ""); assert.equal(ids({ query: "fr" }), "1"); assert.equal(ids({ query: "nothing" }), "");
+});
+test("flags follow Lokalise: country first, then the language, with its exceptions", () => {
+  const f = { de: "de", pt_BR: "br", "pt-rBR": "br", "en-GB": "gb", en: "us", ja: "jp", sv: "se", ca: "ct", br: "bzh", ku_BA: null, eu: null, zh: null, zh_Hant: null, zh_CN: "cn", hil: null, constructor: null, "": null };
+  for (const [iso, want] of Object.entries(f)) assert.equal(M.flagOf(iso), want, iso);
+});
+test("closed task people, types and months", () => {
+  assert.deepEqual(M.taskPeople(LIST[0]), ["Mara Klein", "Vendors"]); assert.deepEqual(M.taskTypes(LIST), ["review", "translation", "custom"]);
+  assert.equal(M.monthOf(1797000000), "December 2026"); assert.equal(M.monthOf(null), "No closing date"); assert.equal(M.fmtDate(null), "-");
+});
 test("CSV escapes quotes and formulas but keeps numbers", () => {
   const csv = M.toCsv([{ key_id: 1, key_name: "=SUM(A1)", ter: 0.2, target_task_end: 'a "b", c' }]);
   assert.match(csv, /1,'=SUM\(A1\)/); assert.match(csv, /"a ""b"", c"/);
@@ -52,7 +71,7 @@ test("project id comes from the URL", () => {
 
 /* The security rules. A change that loosens one of these should fail here first. */
 const fs = require("fs"), path = require("path"), src = (f) => fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8");
-const SHIPPED = ["background.js", "content.js", "ui.js", "styles.js", "options.js", "lib/diff.js", "lib/model.js"];
+const SHIPPED = ["background.js", "content.js", "ui.js", "tasklist.js", "styles.js", "options.js", "lib/diff.js", "lib/model.js"];
 test("rule: the manifest grants only what is needed and lets nobody in", () => {
   const m = JSON.parse(src("manifest.json"));
   assert.deepEqual(m.permissions, ["storage"]);
@@ -65,7 +84,11 @@ test("rule: the manifest grants only what is needed and lets nobody in", () => {
 });
 test("rule: no outside messages, no HTML from data, no remote or generated code, no storage in the page", () => {
   for (const f of SHIPPED) assert.doesNotMatch(src(f), /onMessageExternal|onConnectExternal|innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|importScripts/, f);
-  for (const f of ["content.js", "ui.js", "styles.js", "lib/diff.js", "lib/model.js"]) assert.doesNotMatch(src(f), /chrome\.storage|\bfetch\(|XMLHttpRequest/, f);
+  for (const f of ["content.js", "ui.js", "tasklist.js", "styles.js", "lib/diff.js", "lib/model.js"]) assert.doesNotMatch(src(f), /chrome\.storage|\bfetch\(|XMLHttpRequest/, f);
+});
+test("rule: the page scripts load nothing but Lokalise's flags", () => {
+  const hosts = ["content.js", "ui.js", "tasklist.js", "styles.js", "lib/diff.js", "lib/model.js"].flatMap((f) => src(f).match(/https?:\/\/[a-z0-9.]+/g) || []).filter((x) => x !== "http://www.w3.org");
+  assert.deepEqual([...new Set(hosts)].sort(), ["https://app.lokalise.com", "https://static.lokalise.com"]); assert.equal(src("ui.js").match(/\.src = /g).length, 1);
 });
 test("rule: one read-only request function, one host", () => {
   const b = src("background.js");

@@ -11,12 +11,12 @@ if (require.main === module) {
   const mock = `
     const F = TDFixtures, mem = {}, wait = (ms) => new Promise((r) => setTimeout(r, ms));
     globalThis.chrome = { runtime: { onMessage: { addListener() {} }, sendMessage: async (m) => { await wait(250);
-      const d = { tasks: () => ({ tasks: F.tasks }), metrics: () => F.metrics[m.taskId], keys: () => F.keys(m.taskId, m.langId, m.editType, m.cursor, 100), openOptions: () => true, getPrefs: () => ({ split: false, source: false, ter: false }), assignees: () => Object.fromEntries(F.tasks.find((t) => t.task_id === m.taskId).languages.map((l) => [l.language_id, l.users.map((u) => u.fullname)])) }[m.op]();
+      const d = { tasks: () => ({ tasks: [...F.tasks, ...F.history].filter((t) => t.status === "completed").map((t) => ({ ...t, closed_by: "Mara Klein", languages: t.languages.map((l) => ({ ...l, people: l.users.map((u) => u.fullname) })) })) }), metrics: () => F.metrics[m.taskId], keys: () => F.keys(m.taskId, m.langId, m.editType, m.cursor, 100), openOptions: () => true, getPrefs: () => ({ split: false, source: false, ter: false }), assignees: () => Object.fromEntries(F.tasks.find((t) => t.task_id === m.taskId).languages.map((l) => [l.language_id, l.users.map((u) => u.fullname)])) }[m.op]();
       return { ok: true, data: d }; } } };`;
   const toggle = `document.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || !/^(Expand|Collapse)$/.test(b.textContent)) return; const x = b.closest('.card').querySelector('.ex'), on = x.classList.toggle('on'); b.firstElementChild.textContent = on ? 'Collapse' : 'Expand'; });`;
-  const js = ["demo/fixtures.js", null, "extension/lib/diff.js", "extension/lib/model.js", "extension/styles.js", "extension/ui.js", "extension/content.js"].map((f) => f ? rd(f) : mock).join("\n;")
+  const js = ["demo/fixtures.js", null, "extension/lib/diff.js", "extension/lib/model.js", "extension/styles.js", "extension/tasklist.js", "extension/ui.js", "extension/content.js"].map((f) => f ? rd(f) : mock).join("\n;")
     .replaceAll("M.parseLocation(location)", '{ projectId: "aaaa.1111", branch: "" }').replace(/<\/script/g, "<\\/script");
-  const html = page(tasks.slice(0, 4), '<div class="banner"><b>Demo with invented data.</b> TER, chrF, View changes, the language rows and the side panel are the extension. The rest is a stand-in for the Tasks page.</div>')
+  const html = page(tasks.slice(0, 4), '<div class="banner"><b>Demo with invented data.</b> All closed tasks, TER, chrF, View changes, the language rows and the side panel are the extension. The rest is a stand-in for the Tasks page.</div>')
     .replace("</body>", () => `<script>(() => {${js}})();${toggle}</script></body>`);
   fs.writeFileSync(path.join(__dirname, "demo.html"), html);
 }

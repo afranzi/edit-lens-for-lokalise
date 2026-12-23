@@ -4,7 +4,7 @@
 (function () {
   const M = globalThis.TDModel, UI = globalThis.TDUi, page = M.parseLocation(location);
   if (!page) return;
-  const CARD = '[aria-label="Task card"]';
+  const CARD = '[aria-label="Task card"]', LIST = "All closed tasks";
 
   async function call(op, params) {
     let r;
@@ -34,20 +34,32 @@
     row.append(copy);
     return { copy, value };
   }
-  /** Copy of the Expand button, with whatever wrapper spaces it from its neighbours. */
-  function actionButton(card, label, onclick) {
-    const toggle = [...card.querySelectorAll("button")].find((b) => /^(expand|collapse)$/i.test(text(b)));
-    if (!toggle) return null;
-    let item = toggle;
-    while (item.parentElement !== card && item.parentElement.querySelectorAll("button").length === 1) item = item.parentElement;
+  /** Copy of one of the page's buttons, placed after it, with whatever wrapper spaces it from its neighbours. */
+  function copyButton(source, within, label, onclick) {
+    let item = source;
+    while (item.parentElement !== within && item.parentElement.querySelectorAll("button").length === 1) item = item.parentElement;
     const copy = item.cloneNode(true), b = copy.matches("button") ? copy : copy.querySelector("button");
     let leaf = b; while (leaf.firstElementChild) leaf = [...leaf.children].find((x) => text(x)) || leaf.firstElementChild;
     leaf.textContent = label;
-    for (const a of ["aria-label", "aria-expanded", "aria-controls", "id", "data-testid"]) b.removeAttribute(a);
+    for (const a of ["aria-label", "aria-expanded", "aria-controls", "aria-disabled", "disabled", "id", "data-testid"]) b.removeAttribute(a);
     b.addEventListener("click", onclick);
-    copy.dataset.editLens = "view";
     item.after(copy);
     return copy;
+  }
+  function actionButton(card, label, onclick) {
+    const toggle = [...card.querySelectorAll("button")].find((b) => /^(expand|collapse)$/i.test(text(b)));
+    if (!toggle) return null;
+    const copy = copyButton(toggle, card, label, onclick);
+    copy.dataset.editLens = "view";
+    return copy;
+  }
+  /** "All closed tasks", next to the page's own "Collapse all". False when that button isn't there. */
+  function entry() {
+    if (document.querySelector('[data-edit-lens="list"]')) return true;
+    const source = [...document.querySelectorAll("button")].find((b) => /^collapse all$/i.test(text(b)));
+    if (!source) return false;
+    copyButton(source, document.body, LIST, openList).dataset.editLens = "list";
+    return true;
   }
 
   function attach(card, ref) {
@@ -109,7 +121,8 @@
       if (!usable) continue;
       try { seen.set(card, attach(card, ref)); stats.matched++; } catch (e) { /* markup changed: leave the card as it was */ }
     }
-    showFab(!!access || (stats.closed > 0 && !stats.matched));
+    const placed = entry();
+    showFab(!!access || (!placed && stats.cards > 0));
   }
 
   function showFab(on) {
@@ -118,10 +131,10 @@
     if (fab) return;
     fab = document.createElement("div");
     fab.dataset.for = String(access);
-    UI.shadow(fab).append(UI.h("button", { class: "btn p fab", onclick: access ? () => call("openOptions") : openList }, access ? "Set up Edit Lens" : "Task changes"));
+    UI.shadow(fab).append(UI.h("button", { class: "btn p fab", onclick: access ? () => call("openOptions") : openList }, access ? "Set up Edit Lens" : LIST));
     document.documentElement.append(fab);
   }
-  function openList() { panel.openList(page, { summary: stats.matched + " of " + stats.closed + " closed cards on this page show scores.", report }); }
+  function openList() { panel.openList(page, { ok: stats.cards > 0 && stats.matched === stats.closed, summary: stats.matched + " of " + stats.closed + " closed cards on the Tasks page show scores.", report }); }
 
   // For fixing the integration when the page changes: tags and attribute names, no text, digits masked.
   function report() {

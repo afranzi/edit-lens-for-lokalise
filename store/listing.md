@@ -25,6 +25,7 @@ FEATURES
 • Key-by-key diff, inline or split, including plural forms and source changes
 • Who wrote the final text, and the AI score of the text they started from
 • Where the edits came from: AI, machine translation, translation memory and more
+• A list of all closed tasks, with search, filters and scores
 • Language overview for tasks with many languages
 • Search, filter, sort by most edited, and export to CSV
 • Light and dark theme

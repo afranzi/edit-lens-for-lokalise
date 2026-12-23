@@ -32,7 +32,7 @@
     return { keys_edited: n("edited"), keys_retranslated: n("retranslated"), keys_new_content: n("new_content"), keys_unchanged: n("unchanged"), ter: t == null ? null : Math.round(t * 100) / 100, chrf: c == null ? null : Math.round(c) };
   };
   const lang = (iso, status, rows) => ({ lang_id: L[iso][0], language: L[iso][1], lang_iso: iso, status, has_scoring_failures: false, metrics: rows ? sum(rows) : null });
-  const T = (task_id, title, task_type, isos, words, extra) => ({ task_id, title, task_type, status: "completed", keys_count: 9, words_count: words, completed_at_timestamp: 1797000000 - task_id, languages: isos.map((i) => ({ language_id: L[i][0], language_iso: i, language_name: L[i][1], users: ({ de: ["Mara Klein", "Jonas Reuter"], es: ["Diego Ramos"], ja: ["Aya Mori"] }[i] || (i === "fr" ? [] : ["Alex Doe"])).map((fullname, n) => ({ user_id: n + 1, fullname, email: "x@example.com" })), groups: [], keys: [1, 2, 3] })), ...extra });
+  const T = (task_id, title, task_type, isos, words, extra) => ({ task_id, title, task_type, status: "completed", keys_count: 9, words_count: words, created_at_timestamp: 1796300000, completed_at_timestamp: 1797000000 - (task_id - 480100) * 40000, completed_by: 10, completed_by_email: "x@example.com", languages: isos.map((i) => ({ language_id: L[i][0], language_iso: i, language_name: L[i][1], users: ({ de: ["Mara Klein", "Jonas Reuter"], es: ["Diego Ramos"], ja: ["Aya Mori"] }[i] || (i === "fr" ? [] : ["Alex Doe"])).map((fullname) => ({ user_id: fullname.length, fullname, email: "x@example.com" })), groups: [], keys: [1, 2, 3] })), ...extra });
   const tasks = [
     T(480101, "Checkout and onboarding: December review", "review", ["de", "es", "ja"], 214),
     T(480102, "Help center refresh", "translation", ["fr"], 530),
@@ -62,6 +62,12 @@
     const all = (rows[taskId] || []).filter((r) => (!langId || r.lang_id === Number(langId)) && (!type || r.edit_type === type)), at = Number(cursor || 0);
     return { status: metrics[taskId].status, keys: all.slice(at, at + limit), next: at + limit < all.length ? String(at + limit) : null };
   }
-  root.TDFixtures = { tasks, metrics, keys };
+  // Older tasks: in the closed task list, not on the page.
+  const history = ["Pricing page: autumn campaign|review|de,fr,es,ja|640|120", "Mobile app 7.3 strings|automatic_translation|de,es|212|33", "Mobile app 7.3 review|review|de,es|212|33", "Legal: terms of service|translation|fr|1890|41", "Potato|translation|es|2|1", "AI quality check, November|lqa_by_ai|de|410|64", "Push notifications|automatic_translation|ja|58|12", "Help center: billing|translation|de,fr|980|77", ...Array.from({ length: 16 }, (_, i) => "Weekly strings " + (i + 1) + "|translation|es|90|15")].map((x, n) => {
+    const [title, type, isos, words, keys] = x.split("|"), id = 480000 + n;
+    metrics[id] = n === 3 ? { task_id: id, status: "not_scored", metrics: null, languages: [] } : { task_id: id, status: n === 5 ? "partially_scored" : "completed", has_scoring_failures: n === 5, languages: [], metrics: { keys_edited: Math.ceil(keys * (0.1 + n % 9 * 0.09)), keys_retranslated: Math.round(keys * 0.06), keys_new_content: n % 3 ? 0 : Math.round(keys * 0.1), keys_unchanged: Math.round(keys * (0.84 - n % 9 * 0.09)), ter: 0.08 + n % 9 * 0.05, chrf: 94 - n % 9 * 5 } };
+    return T(id, title, type, isos.split(","), Number(words), { keys_count: Number(keys), description: n ? "" : "Copy for the autumn landing pages", due_date_timestamp: 1794500000 - n * 1000000, created_at_timestamp: 1793000000 - n * 1000000, completed_at_timestamp: 1794400000 - n * 1000000 });
+  });
+  root.TDFixtures = { tasks, history, metrics, keys };
   if (typeof module !== "undefined") module.exports = root.TDFixtures;
 })(globalThis);

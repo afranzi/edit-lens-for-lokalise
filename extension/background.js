@@ -4,6 +4,12 @@ const GAP_MS = 200;               // 5 requests/s, under the documented limit of
 const FINAL = ["completed", "partially_scored", "not_scored"];
 const EDIT_TYPES = ["edited", "retranslated", "new_content", "unchanged", "not_classified_yet"];
 const cache = new Map();
+/* Chrome stops this worker after 30 idle seconds. Finished scores don't change, so they are kept in
+   session storage: in memory, closed to content scripts, gone when the browser closes. */
+const scores = {
+  async get(path) { return (await chrome.storage.session.get(path))[path]; },
+  async set(path, data) { try { await chrome.storage.session.set({ [path]: data }); } catch (e) { /* full: it's only a cache */ } },
+};
 let chain = Promise.resolve();
 
 // Only the extension's own pages and this worker may read storage, which holds the token.
@@ -59,27 +65,36 @@ function taskPath(m) {
   return projectPath(m) + "/tasks/" + m.taskId;
 }
 
+/** Names of the people and groups a language was assigned to. The API sends groups as a list or an object. */
+const assigned = (l) => [...(l.users || []).map((u) => u.fullname || u.email), ...Object.values(l.groups || {}).map((g) => g && g.name)].filter(Boolean);
+
 const ops = {
   async tasks(m) {
-    const out = [], limit = 500;
+    const all = [], limit = 500, names = new Map();
+    let more = false;
     for (let page = 1; page <= 10; page++) {
-      const { body } = await get(projectPath(m) + "/tasks", { limit, page });
+      const { body } = await get(projectPath(m) + "/tasks", { limit, page, filter_statuses: "completed" });
       const list = (body && body.tasks) || [];
-      // Drop the long key-id arrays before crossing to the page.
-      out.push(...list.map((t) => ({
-        task_id: t.task_id, title: t.title, status: t.status, task_type: t.task_type,
-        keys_count: t.keys_count, words_count: t.words_count, completed_at_timestamp: t.completed_at_timestamp,
-        languages: (t.languages || []).map((l) => ({ language_id: l.language_id, language_iso: l.language_iso, language_name: l.language_name, users: (l.users || []).map((u) => u.fullname) })),
-      })));
-      if (list.length < limit) break;
+      all.push(...list);
+      more = list.length >= limit;
+      if (!more) break;
     }
-    return { tasks: out };
+    // The API gives who closed a task as an id and an email; the name is known if they were assigned somewhere.
+    for (const t of all) for (const l of t.languages || []) for (const u of l.users || []) if (u.fullname) names.set(u.user_id, u.fullname);
+    // Drop the long key-id arrays before crossing to the page.
+    return { more, tasks: all.filter((t) => t.status === "completed").map((t) => ({
+      task_id: t.task_id, title: t.title, description: t.description, task_type: t.task_type, keys_count: t.keys_count, words_count: t.words_count,
+      created_at_timestamp: t.created_at_timestamp, due_date_timestamp: t.due_date_timestamp, completed_at_timestamp: t.completed_at_timestamp,
+      closed_by: names.get(t.completed_by) || t.completed_by_email || null,
+      languages: (t.languages || []).map((l) => ({ language_iso: l.language_iso, language_name: l.language_name, people: assigned(l) })),
+    })) };
   },
   async metrics(m) {
     const path = taskPath(m) + "/edit-metrics";
-    if (!m.fresh && cache.has(path)) return cache.get(path);
+    const known = m.fresh ? null : await scores.get(path);
+    if (known) return known;
     const { body } = await get(path);
-    if (FINAL.includes(body.data.status)) cache.set(path, body.data);
+    if (FINAL.includes(body.data.status)) await scores.set(path, body.data);
     return body.data;
   },
   /** Who each language was assigned to: { lang_id: [names] } */
@@ -87,7 +102,7 @@ const ops = {
     const path = taskPath(m);
     if (cache.has(path)) return cache.get(path);
     const { body } = await get(path), out = {};
-    for (const l of (body && body.task && body.task.languages) || []) out[l.language_id] = [...(l.users || []).map((u) => u.fullname || u.email), ...(l.groups || []).map((g) => g.name)].filter(Boolean);
+    for (const l of (body && body.task && body.task.languages) || []) out[l.language_id] = assigned(l);
     cache.set(path, out);
     return out;
   },
@@ -111,7 +126,7 @@ const trustedOps = {
   },
   // The token or a preference changed: forget cached scores and tell open Lokalise tabs to pick it up.
   async settingsChanged() {
-    cache.clear();
+    cache.clear(); await chrome.storage.session.clear();
     for (const t of await chrome.tabs.query({})) chrome.tabs.sendMessage(t.id, { op: "settingsChanged" }).catch(() => {});
     return true;
   },

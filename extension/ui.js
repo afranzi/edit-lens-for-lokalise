@@ -21,6 +21,16 @@
   }
   const chevron = () => h("span", { class: "chev" }, icon("M6 4l4 4-4 4", 14));
 
+  /** Lokalise's own flag images, from the same place its app loads them. Nothing when there is none. */
+  const FLAG_URL = "https://static.lokalise.com/img/svg-flags/", missing = new Set();
+  function flag(iso) {
+    const code = M.flagOf(iso);
+    if (!code || missing.has(code)) return null;
+    const el = h("img", { class: "fl", alt: "", referrerpolicy: "no-referrer", onerror: () => { missing.add(code); el.remove(); } });
+    el.src = FLAG_URL + code + ".svg";
+    return el;
+  }
+
   let sheet;
   function shadow(host) {
     if (!sheet) { sheet = new CSSStyleSheet(); sheet.replaceSync(root.TD_CSS); }
@@ -29,8 +39,11 @@
     match(host);
     return s;
   }
-  /** Take the font and light/dark mode from the page, so nothing looks bolted on. */
+  /** Take the font and theme from the page, so nothing looks bolted on. Lokalise defines its colours as
+      --lok-* variables on [data-theme]; styles.js uses them, and has its own values where they're missing. */
   function match(host) {
+    const theme = document.body.getAttribute("data-theme");
+    if (theme) host.setAttribute("data-theme", theme); else host.removeAttribute("data-theme");
     const ref = document.querySelector('[aria-label="Task card"]') || document.body;
     host.style.fontFamily = getComputedStyle(ref).fontFamily;
     let el = ref, c = null;
@@ -58,27 +71,48 @@
     let n = 0; for (const c of name) n = (n * 31 + c.codePointAt(0)) >>> 0;
     return h("span", { class: "av a" + (n % 6) + (big ? " big" : ""), "aria-hidden": big ? "true" : null }, initials);
   }
-  /** One tooltip for the panel. Any element with a tip() function shows it on hover. */
+  /** One tooltip for the panel. An element with a tip() function shows it on hover and focus; keytip() is for focus only. */
   function tooltips(root, layer) {
     const box = h("div", { class: "tip", "aria-hidden": "true" });
-    let on = null, timer;
+    let on = null, timer, byKey = false;
     const hide = () => { clearTimeout(timer); on = null; box.classList.remove("show"); };
-    root.addEventListener("pointerover", (e) => {
-      const el = e.composedPath().find((x) => x.tip);
-      if (el === on) return;
-      hide(); if (!el) return;
+    const show = (el, content, wait) => {
       on = el;
       timer = setTimeout(() => {
         if (!el.isConnected) return;
-        box.replaceChildren(...el.tip()); layer.append(box);
+        box.replaceChildren(...content()); layer.append(box);
         const r = el.getBoundingClientRect(), b = box.getBoundingClientRect(), mid = r.left + r.width / 2, below = r.top - b.height - 10 < 8;
         const edge = layer.getBoundingClientRect().left + 8, left = Math.min(Math.max(edge, mid - b.width / 2), innerWidth - b.width - 8);
         box.style.left = left + "px"; box.style.top = (below ? r.bottom + 10 : r.top - b.height - 10) + "px";
         box.style.setProperty("--x", Math.max(12, mid - left) + "px");
         box.classList.toggle("below", below); box.classList.add("show");
-      }, 90);
+      }, wait);
+    };
+    root.addEventListener("pointerover", (e) => {
+      const el = e.composedPath().find((x) => x.tip);
+      if (el === on || (!el && byKey && on)) return;
+      hide(); byKey = false;
+      if (el) show(el, el.tip, 90);
     });
-    root.addEventListener("pointerleave", hide); root.addEventListener("scroll", hide, true); root.addEventListener("keydown", hide);
+    // With the keyboard, resting on a row shows in one tooltip what the mouse finds in several.
+    root.addEventListener("focusin", (e) => {
+      const el = e.composedPath()[0], content = el.tip || el.keytip;
+      hide(); byKey = false;
+      if (content && el.matches(":focus-visible")) { byKey = true; show(el, content, el.tip ? 90 : 500); }
+    });
+    root.addEventListener("focusout", hide); root.addEventListener("pointerleave", hide); root.addEventListener("keydown", hide);
+    // Moving to a row can scroll the list; that must not cancel the tooltip that is about to show.
+    root.addEventListener("scroll", () => { if (!(byKey && on && !box.classList.contains("show"))) hide(); }, true);
+  }
+  const SCORES = {
+    TER: ["Translation edit rate", "How much was edited, from the starting text to the final one.", "0 is untouched. Lower means less editing. 0.35 or more is marked as heavy edits."],
+    chrF: ["Character similarity", "How close the final text is to the starting one, 0 to 100.", "Higher means closer."],
+  };
+  /** A score's name that explains itself, with the mouse or the keyboard. */
+  function scoreName(name) {
+    const [title, ...lines] = SCORES[name], el = h("button", { class: "help", "aria-label": name + ": " + [title, ...lines].join(". ") }, name);
+    el.tip = () => [h("span", {}, h("b", {}, title), lines.map((x) => h("small", {}, x)))];
+    return el;
   }
   /** Avatar and name; the API has no pictures. */
   function person(name, title) {
@@ -99,7 +133,7 @@
     const one = (l) => {
       const ready = M.HAS_ROWS.includes(l.status), c = M.counts(l.metrics), m = l.metrics || {}, n = M.changed(c);
       return h(ready ? "button" : "div", { class: "lr", onclick: ready ? () => open(l.lang_id) : null, "aria-label": ready ? "View changes in " + l.language : null },
-        h("b", {}, l.language), cell(l), h("span", {}, statusPill(l.status)), l.metrics ? bar(c) : h("span", { class: "mut" }, "-"),
+        h("b", {}, flag(l.lang_iso), l.language), cell(l), h("span", {}, statusPill(l.status)), l.metrics ? bar(c) : h("span", { class: "mut" }, "-"),
         h("span", { class: "mut" }, l.metrics ? int(n) + " of " + int(n + c.unchanged) + " changed" : ""),
         h("span", { class: "num" }, M.fmtTer(m.ter)), h("span", { class: "num" }, M.fmtInt(m.chrf)), ready ? chevron() : h("span"));
     };
@@ -148,25 +182,65 @@
     return h("div", { class: "tx" + (side ? "" : " inl"), dir: "auto" }, forms ? forms.map((f) => h("div", { class: "pl" }, h("span", { class: "form" }, f.name + ": "), one(f.before, f.after))) : one(a, b));
   }
 
+  /** A button that opens a menu to choose one of `options` ({ id, label, count }). `face(option)` is what the button shows. */
+  function dropdown({ name, cls, options, face, pick }) {
+    let current = null;
+    const text = h("span", { class: "ddt" }), btn = h("button", { class: "btn dd " + (cls || ""), "aria-haspopup": "menu", "aria-expanded": "false", onclick: () => toggle(menu.hidden) }, text, icon("M4 6l4 4 4-4", 12));
+    const counts = new Map(), items = options.map((o) => {
+      const n = h("span", { class: "mut num" }); counts.set(o.id, n);
+      return h("button", { role: "menuitemradio", tabindex: "-1", onclick: () => { toggle(false); btn.focus(); pick(o.id); } }, h("span", { class: "tick" }, icon("M3 8.5l3.2 3L13 5", 14)), o.label, n);
+    });
+    const menu = h("div", { class: "ddm", role: "menu", "aria-label": name, hidden: true }, items), el = h("div", { class: "ddw" }, btn, menu);
+    const outside = (e) => { if (!e.composedPath().includes(el)) toggle(false); };
+    function toggle(open) {
+      menu.hidden = !open; btn.setAttribute("aria-expanded", String(open));
+      el.getRootNode()[open ? "addEventListener" : "removeEventListener"]("pointerdown", outside);
+      if (open) (items[options.findIndex((o) => o.id === current)] || items[0]).focus();
+    }
+    el.addEventListener("focusout", (e) => { if (!menu.hidden && e.relatedTarget && !el.contains(e.relatedTarget)) toggle(false); });
+    el.addEventListener("keydown", (e) => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (menu.hidden) { if (step === 1) { e.preventDefault(); e.stopPropagation(); toggle(true); } return; }
+      if (step) { e.preventDefault(); items[(items.indexOf(e.composedPath()[0]) + step + items.length) % items.length].focus(); }
+      else if (e.key === "Escape") { e.preventDefault(); toggle(false); btn.focus(); } // closes the menu, not the panel
+      else if (e.key === "Tab") return;
+      e.stopPropagation();
+    });
+    return {
+      el, btn,
+      count: (id, n) => { counts.get(id).textContent = n; },
+      select(id) {
+        current = id; options.forEach((o, i) => items[i].setAttribute("aria-checked", String(o.id === id)));
+        text.replaceChildren(...[face(options.find((o) => o.id === id))].flat());
+      },
+    };
+  }
+
   /* ---------- side panel ---------- */
   function createPanel(call) {
     const host = document.createElement("div"), s = shadow(host), dlg = h("dialog", { "aria-label": "Task changes" });
     s.append(dlg);
     document.documentElement.append(host);
     tooltips(dlg, dlg);
-    let run = 0, onKey = null; // `run` drops answers that arrive after the user moved on
+    let run = 0, onKey = null, backTo = null; // `run` drops answers that arrive after the user moved on
     dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
     dlg.addEventListener("close", () => {
       if (dlg.open) return; // the event arrives late: the panel was already opened again
-      run++; onKey = null; dlg.replaceChildren(); });
-    dlg.addEventListener("keydown", (e) => { e.stopPropagation(); if (onKey) onKey(e); });
+      run++; onKey = backTo = null; dlg.replaceChildren(); });
+    dlg.addEventListener("keydown", (e) => { 
+      e.stopPropagation();
+      if (onKey) onKey(e);
+      if (e.key === "Escape" && backTo && !e.defaultPrevented) { e.preventDefault(); backTo(); } // back to the list first, then out
+    });
     const view = { split: false, source: false, ter: false }; // starts from the settings, then remembered while the tab is open
     let prefs = null;
     const loadPrefs = () => prefs || (prefs = call("getPrefs").then((p) => Object.assign(view, p), () => { prefs = null; }));
-    function show(title, sub, ...kids) {
+    /** back = {label, go}: where the panel came from, if anywhere. */
+    function show(title, sub, back, ...kids) {
       const main = h("div", { class: "main", tabindex: "-1", autofocus: true });
+      backTo = back ? back.go : null;
       match(host);
-      dlg.replaceChildren(h("div", { class: "app" }, h("div", { class: "top" }, h("div", {}, h("h2", {}, title), sub ? h("p", {}, sub) : null),
+      dlg.replaceChildren(h("div", { class: "app" }, h("div", { class: "top" }, h("div", {}, back ? h("button", { class: "back", onclick: back.go }, icon("M10 4L6 8l4 4", 14), back.label) : null, h("h2", {}, title), sub ? h("p", {}, sub) : null),
         h("button", { class: "x", "aria-label": "Close", onclick: () => dlg.close() }, icon("M4 4l8 8M12 4l-8 8", 16))), kids, main));
       if (!dlg.open) dlg.showModal();
       main.style.outline = "none"; main.focus();
@@ -177,27 +251,16 @@
       ? h("button", { class: "btn p", onclick: () => call("openOptions") }, "Open settings") : h("button", { class: "btn", onclick: retry }, "Try again"));
 
     let again = null;
-    async function openList(ctx, diag) {
-      again = () => openList(ctx, diag);
-      const id = ++run; onKey = null;
-      const main = show("Closed tasks", diag.summary);
-      main.append(stateBox("Loading tasks…", ""));
-      const foot = h("div", { class: "foot" }, h("button", { class: "btn", onclick: (e) => { const b = e.currentTarget; navigator.clipboard.writeText(diag.report()).then(() => (b.textContent = "Copied")); } }, "Copy page diagnostics"));
-      try {
-        const { tasks } = await call("tasks", ctx);
-        if (id !== run) return;
-        const done = tasks.filter((t) => t.status === "completed").sort((a, b) => (b.completed_at_timestamp || 0) - (a.completed_at_timestamp || 0));
-        main.replaceChildren(...(done.length ? [h("div", { class: "rows" }, done.map((t) => h("button", { class: "task", onclick: () => openTask({ ...ctx, taskId: t.task_id }, { title: t.title }) },
-          h("span", {}, t.title), h("span", { class: "sp" }), h("span", { class: "mut" }, (M.TYPE[t.task_type] || t.task_type) + ", " + t.keys_count + " keys"))))] : [stateBox("No closed tasks yet", "Edit metrics appear after a task closes.")]), foot);
-      } catch (e) { if (id === run) main.replaceChildren(errorBox(e, () => openList(ctx, diag)), foot); }
-    }
+    /** Starts a new view: answers for the old one are dropped. `retry` runs once a token is added. */
+    function begin(retry) { const id = ++run; onKey = null; again = retry; return () => id === run; }
+    const taskList = root.TDTaskList({ h, scoreName, icon, flag, dropdown, chevron, bar, avatar, statusPill, int, call, show, begin, stateBox, errorBox, openTask, keys: (fn) => { onKey = fn; } });
 
     /** ref = {projectId, branch, taskId}; langId opens straight on that language. */
     async function openTask(ref, info, langId) {
       again = () => openTask(ref, info, langId);
       const id = ++run; onKey = null;
       const nav = h("div", { class: "nav" });
-      const main = show(info.title, info.sub, nav);
+      const main = show(info.title, info.sub, info.back, nav);
       main.append(stateBox("Loading changes…", ""));
       let metrics;
       try { [metrics] = await Promise.all([call("metrics", ref), loadPrefs()]); if (id !== run) return; }
@@ -265,7 +328,7 @@
 
         main.replaceChildren(
           h("div", { class: "sum" },
-            h("section", {}, h("div", { class: "score" }, h("div", { title: "Translation edit rate: 0 is untouched, 1 is fully rewritten" }, h("span", {}, "TER"), h("b", {}, M.fmtTer(m.ter))), h("div", { title: "Character similarity to the starting text, 0 to 100" }, h("span", {}, "chrF"), h("b", {}, M.fmtInt(m.chrf)))),
+            h("section", {}, h("div", { class: "score" }, h("div", {}, h("span", {}, scoreName("TER")), h("b", {}, M.fmtTer(m.ter))), h("div", {}, h("span", {}, scoreName("chrF")), h("b", {}, M.fmtInt(m.chrf)))),
               l.status !== "completed" ? h("div", {}, statusPill(l.status)) : null),
             h("section", {}, h("h3", {}, "What happened to each key"), bar(c, true), h("div", { class: "leg" }, M.OUTCOMES.map((x) => h("div", {}, h("i", { class: "sw " + x.k }), x.label, h("span", {}, int(c[x.k]), h("i", {}, M.share(c[x.k], total))))))),
             origin),
@@ -356,7 +419,7 @@
 
     const changedLabel = (l) => (l.metrics ? int(M.changed(M.counts(l.metrics))) : "-");
     function languageTabs(langs, pick) {
-      const btns = langs.map((l) => h("button", { class: "tab", role: "tab", onclick: () => pick(l) }, l.language, h("i", {}, changedLabel(l))));
+      const btns = langs.map((l) => h("button", { class: "tab", role: "tab", onclick: () => pick(l) }, flag(l.lang_iso), l.language, h("i", {}, changedLabel(l))));
       return { el: h("div", { class: "tabs", role: "tablist", "aria-label": "Languages" }, btns), select: (l) => btns.forEach((b, i) => b.setAttribute("aria-selected", String(langs[i] === l))) };
     }
     /** Many languages: one button that opens a searchable list, most changed first. */
@@ -370,7 +433,7 @@
         const q = input.value.trim().toLowerCase();
         shown = sorted.filter((l) => !q || l.language.toLowerCase().includes(q) || l.lang_iso.toLowerCase().includes(q));
         at = q ? 0 : Math.max(0, shown.indexOf(current));
-        list.replaceChildren(...(shown.length ? shown.map((l, i) => h("div", { class: "lo", role: "option", id: "lo" + i, "aria-selected": String(l === current), onclick: () => choose(l) }, h("span", {}, l.language), h("span", { class: "num" }, changedLabel(l)), h("span", { class: "num" }, M.fmtTer(l.metrics && l.metrics.ter)))) : [h("div", { class: "lo mut" }, "No language matches.")]));
+        list.replaceChildren(...(shown.length ? shown.map((l, i) => h("div", { class: "lo", role: "option", id: "lo" + i, "aria-selected": String(l === current), onclick: () => choose(l) }, h("span", {}, flag(l.lang_iso), l.language), h("span", { class: "num" }, changedLabel(l)), h("span", { class: "num" }, M.fmtTer(l.metrics && l.metrics.ter)))) : [h("div", { class: "lo mut" }, "No language matches.")]));
         move(0);
       }
       function move(d) {
@@ -389,11 +452,11 @@
         else if (e.key === "Enter" && shown[at]) { e.preventDefault(); choose(shown[at]); }
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); toggle(false); btn.focus(); } // closes the list, not the panel
       });
-      return { el, select: (l) => { current = l; label.textContent = l.language + ", " + changedLabel(l) + " changed"; } };
+      return { el, select: (l) => { current = l; label.replaceChildren(...[flag(l.lang_iso), l.language + ", " + changedLabel(l) + " changed"].filter(Boolean)); } };
     }
     // A panel stuck on "add a token" starts over by itself.
     const settingsChanged = () => { prefs = null; const b = dlg.open && s.querySelector(".state .btn"); if (b && b.textContent === "Open settings") again && again(); };
-    return { openList, openTask, settingsChanged };
+    return { openList: taskList.open, openTask, settingsChanged };
   }
 
   root.TDUi = { h, shadow, languageRows, createPanel };

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Edit Lens for Lokalise",
   "short_name": "Edit Lens",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "See what changed in a closed Lokalise task, key by key, with post-edit effort scores on every task card.",
   "minimum_chrome_version": "111",
   "permissions": [
@@ -36,6 +36,7 @@
         "lib/diff.js",
         "lib/model.js",
         "styles.js",
+        "tasklist.js",
         "ui.js",
         "content.js"
       ],
